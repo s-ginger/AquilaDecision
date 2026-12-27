@@ -1,7 +1,5 @@
 import torch
 
-
-
 class DecisionDataset(torch.utils.data.Dataset):
     def __init__(self, data, tokenizer, max_length=128):
         super(DecisionDataset, self).__init__()
@@ -37,7 +35,3 @@ class DecisionDataset(torch.utils.data.Dataset):
             "action_ids": action["input_ids"].squeeze(0),
             "action_mask": action["attention_mask"].squeeze(0),
         }
-
-
-
-

@@ -71,7 +71,7 @@ for epoch in range(epochs):
         optimizer.step()
         
         total_loss += loss.item()
-        
+
     avg_loss = total_loss / len(dataloader)
 
     print(

@@ -30,7 +30,7 @@ class DecisionModel(nn.Module):
 
         self.encoder = AutoModel.from_pretrained(
             model_name,
-            torch_dtype=torch.bfloat16,
+            dtype=torch.bfloat16,
         )
 
         config = self.encoder.config
@@ -95,7 +95,6 @@ class DecisionModel(nn.Module):
         action_ids,
         action_mask,
     ):
-
         state_emb = self.encode_state(state_ids, state_mask)
 
         action_emb = self.encode_actions(action_ids, action_mask)

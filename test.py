@@ -23,6 +23,7 @@ actions = [
     "Close browser",
     "Open dashboard",
     "Delete account",
+    "You stupid nigga"
 ]
 
 state = "Password field is empty"
