@@ -54,15 +54,15 @@ class DecisionModel(nn.Module):
 
             self.encoder.eval()
 
-    def encode(self, input_ids, attention_mask):
+    def encode(self, inputs):
         outputs = self.encoder(
-            input_ids=input_ids,
-            attention_mask=attention_mask,
+             **inputs,
+            output_hidden_state=True,
         )
 
         hidden = outputs.last_hidden_state
 
-        mask = attention_mask.unsqueeze(-1).to(hidden.dtype)
+        mask = inputs["attention_mask"].unsqueeze(-1).to(hidden.dtype)
 
         pooled = (hidden * mask).sum(dim=1)
 
@@ -70,41 +70,31 @@ class DecisionModel(nn.Module):
 
         return pooled
 
-    def encode_state(self, input_ids, attention_mask):
+    def encode_state(self, state_inputs):
         if self.freeze_encoder:
             with torch.no_grad():
-                hidden = self.encode(input_ids, attention_mask)
+                hidden = self.encode(state_inputs)
         else:
-            hidden = self.encode(input_ids, attention_mask)
+            hidden = self.encode(state_inputs)
 
         return self.state_head(hidden)
 
-    def encode_actions(self, input_ids, attention_mask):
+    def encode_action(self, action_inputs):
         if self.freeze_encoder:
             with torch.no_grad():
-                hidden = self.encode(input_ids, attention_mask)
+                hidden = self.encode(action_inputs)
         else:
-            hidden = self.encode(input_ids, attention_mask)
+            hidden = self.encode(action_inputs)
 
         return self.action_head(hidden)
 
-    def forward(
-        self,
-        state_ids,
-        state_mask,
-        action_ids,
-        action_mask,
-    ):
-        state_emb = self.encode_state(state_ids, state_mask)
+    def forward(self, state_inputs, action_inputs):
+        state_emb = self.encode_state(state_inputs)
+        action_emb = self.encode_action(action_inputs)
 
-        action_emb = self.encode_actions(action_ids, action_mask)
+        scale = self.logit_scale.exp()
 
-        scale = self.logit_scale.exp().clamp(max=100)
-
-        logits = scale * (state_emb @ action_emb.T)
-
-        return logits
-
+        return scale * (state_emb @ action_emb.T)
 
 def contrastive_loss(logits):
     batch_size = logits.shape[0]
@@ -115,7 +105,6 @@ def contrastive_loss(logits):
     )
 
     loss_sa = F.cross_entropy(logits, labels)
-
     loss_as = F.cross_entropy(logits.T, labels)
 
     return (loss_sa + loss_as) / 2
