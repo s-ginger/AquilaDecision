@@ -2,18 +2,23 @@ from PIL import Image
 
 
 def prepare_state_batch(processor, texts, images=None):
-    messages = []
-
     if images is None:
         images = [None] * len(texts)
 
     assert len(texts) == len(images)
 
+    messages = []
+
     for text, image in zip(texts, images):
         content = []
 
-        if images is not None:
-            content.append({"type": "image", "image": image})
+        if image is not None:
+            content.append(
+                {
+                    "type": "image",
+                    "image": image,
+                }
+            )
 
         content.append(
             {
@@ -31,7 +36,7 @@ def prepare_state_batch(processor, texts, images=None):
             ]
         )
 
-    inputs = processor.apply_chat_template(
+    return processor.apply_chat_template(
         messages,
         tokenize=True,
         add_generation_prompt=False,
@@ -39,8 +44,6 @@ def prepare_state_batch(processor, texts, images=None):
         return_tensors="pt",
         padding=True,
     )
-
-    return inputs
 
 
 def prepare_action_batch(processor, actions):
@@ -105,7 +108,7 @@ if __name__ == "__main__":
     for key, value in batch.items():
         if torch.is_tensor(value):
             print(key, value.shape, value.dtype)
-    
+
     images = [
         Image.open("example_data/red.jpg").convert("RGB"),
         Image.open("example_data/blue.jpg").convert("RGB"),
@@ -120,4 +123,3 @@ if __name__ == "__main__":
     for key, value in batch_image.items():
         if torch.is_tensor(value):
             print(key, value.shape, value.dtype)
-    

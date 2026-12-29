@@ -1,13 +1,15 @@
+
 from pathlib import Path
+from argparse import ArgumentParser
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
-import torch.optim as optim
-from transformers import AutoTokenizer
+from transformers import AutoProcessor
 from safetensors.torch import load_model
+
 from model import DecisionModel
-from argparse import ArgumentParser
+from batch import prepare_state_batch, prepare_action_batch
+from PIL import Image
 
 parser = ArgumentParser()
 
@@ -15,74 +17,81 @@ parser.add_argument(
     "--device",
     type=str,
     default="cuda:0" if torch.cuda.is_available() else "cpu",
-    help="device name",
 )
 
 parser.add_argument(
     "--model_name",
     type=str,
     default="Qwen/Qwen3.5-0.8B",
-    help="encoder name from hugging face",
 )
 
 parser.add_argument(
     "--load_path",
     type=str,
-    default="./",
-    help="path to model",
+    default="./vit",
 )
 
 args = parser.parse_args()
 
-load_path = Path(args.load_path) / Path("model.safetensors")
-model_name = args.model_name
-device = args.device
+device = torch.device(args.device)
+load_path = Path(args.load_path) / "model.safetensors"
 
-tokenizer = AutoTokenizer.from_pretrained(model_name)
+processor = AutoProcessor.from_pretrained(args.model_name)
 
-model = DecisionModel(model_name).to(device)
-
+model = DecisionModel(args.model_name).to(device)
 load_model(model, str(load_path))
-
 model.eval()
 
+# state = "Password field is empty"
+state = "Is Blue box?"
+
+# actions = [
+#     "Close browser",
+#     "Enter password",
+#     "Open dashboard",
+#     "Delete account",
+#     "Cancel",
+# ]
+
 actions = [
-    "Close browser",
-    "Enter password",
-    "Open dashboard",
-    "Delete account",
-    "You stupid nigga",
+    "Yes",
+    "Not",
 ]
 
-state = "Password field is empty"
+red = Image.open("example_data/red.jpg").convert("RGB")
+blue = Image.open("example_data/blue.jpg").convert("RGB")
+
+# Подготовка входов тем же способом, что и при обучении
+state_inputs = prepare_state_batch(
+    processor,
+    [state, state],
+    [red, blue],
+)
+
+action_inputs = prepare_action_batch(
+    processor,
+    actions,
+)
+
+state_inputs = {
+    k: v.to(device) for k, v in state_inputs.items()
+}
+
+action_inputs = {
+    k: v.to(device) for k, v in action_inputs.items()
+}
 
 with torch.no_grad():
-    state_tokens = tokenizer(
-        state,
-        return_tensors="pt",
-        padding=True,
-    ).to(device)
+    logits = model(state_inputs, action_inputs)
+    probabilities = F.softmax(logits, dim=-1)
 
-    action_tokens = tokenizer(
-        actions,
-        return_tensors="pt",
-        padding=True,
-    ).to(device)
+for i, color in enumerate(["Red", "Blue"]):
+    scores = probabilities[i]
+    best_idx = scores.argmax().item()
 
-    state_emb = model.encode_state(
-        state_tokens["input_ids"],
-        state_tokens["attention_mask"],
-    )
+    print(f"\n{color} box:")
+    print("Best action:", actions[best_idx]) # type: ignore
 
-    action_emb = model.encode_actions(
-        action_tokens["input_ids"],
-        action_tokens["attention_mask"],
-    )
+    for action, score in zip(actions, scores.tolist()):
+        print(f"{action}: {score:.4f}")
 
-    scores = state_emb @ action_emb.T
-
-    best_idx = scores.argmax(dim=-1).item()
-
-    print("Best action:", actions[best_idx])
-
-    print("Scores:", scores.cpu().tolist())

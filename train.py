@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
-
-from transformers import AutoTokenizer
+from transformers import AutoProcessor, AutoTokenizer
+from batch import prepare_action_batch, prepare_state_batch
 from data import DecisionDataset
 from model import DecisionModel, contrastive_loss
 import torch
@@ -11,6 +11,7 @@ import torch.optim as optim
 from torch.utils.data import DataLoader
 from safetensors.torch import save_model
 from argparse import ArgumentParser
+from PIL import Image
 
 parser = ArgumentParser()
 
@@ -60,24 +61,79 @@ freeze_encoder = args.freeze_encoder
 epochs = args.epochs
 
 example_data = [
-    {"state": "Password field is empty", "action": "Enter password"},
-    {"state": "User is logged in", "action": "Open dashboard"},
-    {"state": "Dashboard is open", "action": "Click settings"},
-    {"state": "Settings page is open", "action": "Change user preferences"},
-    {"state": "File is selected", "action": "Upload file"},
+    {
+        "state": "Password field is empty",
+        "action": "Enter password",
+        "image": None,
+    },
+    {
+        "state": "User is logged in",
+        "action": "Open dashboard",
+        "image": None,
+    },
+    {
+        "state": "Is blue box?",
+        "action": "Yes",
+        "image": Image.open("example_data/blue.jpg").convert("RGB"),
+    },
+    {
+        "state": "Is red box?",
+        "action": "Not",
+        "image": Image.open("example_data/blue.jpg").convert("RGB"),
+    },
+    {
+        "state": "Is red box?",
+        "action": "Yes",
+        "image": Image.open("example_data/red.jpg").convert("RGB"),
+    },
+    {
+        "state": "Is blue box?",
+        "action": "Yes",
+        "image": Image.open("example_data/red.jpg").convert("RGB"),
+    },
+    {
+        "state": "Is it box?",
+        "action": "Yes",
+        "image": Image.open("example_data/red.jpg").convert("RGB"),
+    },
+    {
+        "state": "Is it box?",
+        "action": "Yes",
+        "image": Image.open("example_data/blue.jpg").convert("RGB"),
+    },
 ]
 
 tokenizer = AutoTokenizer.from_pretrained(model_name)
+processor = AutoProcessor.from_pretrained(model_name)
 
 model = DecisionModel(model_name, freeze_encoder=freeze_encoder).to(device)
 
-dataset = DecisionDataset(example_data, tokenizer)
+dataset = DecisionDataset(example_data)
+
+def collate_fn(batch):
+    states = [item["state"] for item in batch]
+    actions = [item["action"] for item in batch]
+    images = [item.get("image") for item in batch]
+
+    state_inputs = prepare_state_batch(
+        processor,
+        states,
+        images,
+    )
+
+    action_inputs = prepare_action_batch(
+        processor,
+        actions,
+    )
+
+    return state_inputs, action_inputs
 
 dataloader = DataLoader(
     dataset,
     batch_size=4,
     shuffle=True,
     drop_last=True,
+    collate_fn=collate_fn
 )
 
 optimizer = torch.optim.AdamW(
@@ -86,27 +142,28 @@ optimizer = torch.optim.AdamW(
 
 for epoch in range(epochs):
     model.train()
-
-    if model.freeze_encoder:
-        model.encoder.eval()
+    model.encoder.eval()
 
     total_loss = 0
 
-    for batch in dataloader:
-        state_ids = batch["state_ids"].to(device)
-        state_mask = batch["state_mask"].to(device)
+    for state_inputs, action_inputs in dataloader:
 
-        action_ids = batch["action_ids"].to(device)
-        action_mask = batch["action_mask"].to(device)
+        state_inputs = {
+            k: v.to(device)
+            for k, v in state_inputs.items()
+        }
 
-        logits = model(state_ids, state_mask, action_ids, action_mask)
+        action_inputs = {
+            k: v.to(device)
+            for k, v in action_inputs.items()
+        }
+
+        logits = model(state_inputs, action_inputs)
 
         loss = contrastive_loss(logits)
 
         optimizer.zero_grad()
-
         loss.backward()
-
         optimizer.step()
 
         total_loss += loss.item()
@@ -115,5 +172,7 @@ for epoch in range(epochs):
 
     print(f"Epoch {epoch + 1}/{epochs} | Loss: {avg_loss:.4f}")
 
+
+save_path.parent.mkdir(parents=True, exist_ok=True)
 
 save_model(model, str(save_path))
