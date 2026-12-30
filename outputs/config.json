@@ -1,0 +1,6 @@
+{
+    "model_name": "Qwen/Qwen3.5-0.8B",
+    "freeze_encoder": true,
+    "embedding_dim": 1024,
+    "pooling": "last"
+}
