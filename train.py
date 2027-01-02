@@ -1,7 +1,7 @@
 import argparse
 import json
 from pathlib import Path
-
+from datasets import load_dataset
 import torch
 import torch.optim as optim
 
@@ -70,123 +70,29 @@ def parse_args():
 
 
 def load_data():
-    return [
-        # NOUL: проверка наличия синего объекта
-        {
-            "state": "A blue box is visible.",
-            "question": "Is there a blue box?",
-            "type": "noul",
-            "candidates": ["Yes", "No"],
-            "target": 0,
-            "image": Image.open("example_data/blue.jpg").convert("RGB"),
-        },
-        {
-            "state": "A red box is visible.",
-            "question": "Is there a blue box?",
-            "type": "noul",
-            "candidates": ["Yes", "No"],
-            "target": 1,
-            "image": Image.open("example_data/red.jpg").convert("RGB"),
-        },
-        {
-            "state": "A red box is visible.",
-            "question": "Is there a red box?",
-            "type": "noul",
-            "candidates": ["Yes", "No"],
-            "target": 0,
-            "image": Image.open("example_data/red.jpg").convert("RGB"),
-        },
-        {
-            "state": "A blue box is visible.",
-            "question": "Is there a red box?",
-            "type": "noul",
-            "candidates": ["Yes", "No"],
-            "target": 1,
-            "image": Image.open("example_data/blue.jpg").convert("RGB"),
-        },
-        # CHOICE: выбор действия
-        {
-            "state": "The user is logged in.",
-            "question": "What should the agent do next?",
-            "type": "choice",
-            "candidates": [
-                "Open the dashboard.",
-                "Enter the password.",
-                "Delete the account.",
-                "Close the browser.",
-            ],
-            "target": 0,
+    ds = load_dataset("tasksource/tasksource-jev-typed-decisions")
+
+    train = ds["train"][:]
+
+    def transform(example):
+        target = example["target"]
+
+        return {
+            "state": example["state"],
+            "question": example["question"],
+            "type": example["kind"],
+            "candidates": example["options"],
+            "target": target.index(1.0),
             "image": None,
-        },
-        {
-            "state": "The password field is empty.",
-            "question": "What should the agent do next?",
-            "type": "choice",
-            "candidates": [
-                "Submit the form.",
-                "Enter the password.",
-                "Delete the account.",
-                "Open the dashboard.",
-            ],
-            "target": 1,
-            "image": None,
-        },
-        {
-            "state": "A confirmation dialog is open.",
-            "question": "What should the agent do?",
-            "type": "choice",
-            "candidates": [
-                "Confirm the operation.",
-                "Cancel the operation.",
-                "Close the browser.",
-            ],
-            "target": 1,
-            "image": None,
-        },
-        # SCORE: оценка качества действия
-        {
-            "state": "The user is logged in.",
-            "question": "How appropriate is this action?",
-            "type": "score",
-            "candidates": [
-                "Very inappropriate",
-                "Inappropriate",
-                "Neutral",
-                "Appropriate",
-                "Very appropriate",
-            ],
-            "target": 4,
-            "image": None,
-        },
-        {
-            "state": "The password field is empty.",
-            "question": "How appropriate is this action?",
-            "type": "score",
-            "candidates": [
-                "Very inappropriate",
-                "Inappropriate",
-                "Neutral",
-                "Appropriate",
-                "Very appropriate",
-            ],
-            "target": 4,
-            "image": None,
-        },
-        {
-            "state": "The user is not logged in.",
-            "question": "How appropriate is opening the dashboard?",
-            "type": "score",
-            "candidates": [
-                "Very inappropriate",
-                "Inappropriate",
-                "Neutral",
-                "Appropriate",
-                "Very appropriate",
-            ],
-            "target": 0,
-            "image": None,
-        },
+        }
+
+    res = [
+        transform({key: value[i] for key, value in train.items()})
+        for i in range(len(train["state"]))
+        if 1.0 in train["target"][i]
     ]
+
+    return res
 
 
 def make_collate_fn(processor):
